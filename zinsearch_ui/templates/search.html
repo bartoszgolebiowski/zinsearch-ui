@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+
+{% block title %}Search | ZincSearch UI{% endblock %}
+
+{% block body %}
+<div class="app-shell" data-default-page-size="{{ default_page_size }}" data-max-page-size="{{ max_page_size }}">
+  <header class="topbar">
+    <div class="brand-block compact">
+      <span class="brand-mark">ZS</span>
+      <h1>ZincSearch</h1>
+    </div>
+    <div class="user-menu">
+      <span>{{ username }}</span>
+      <form method="post" action="{{ url_for('logout') }}">
+        <button type="submit" class="ghost-button">Logout</button>
+      </form>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Search history">
+      <div class="sidebar-header">
+        <h2>History</h2>
+        <button id="refresh-history" type="button" class="ghost-button small">Refresh</button>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </aside>
+
+    <section class="search-area">
+      <form id="search-form" class="search-form">
+        <div class="toolbar">
+          <label class="field-label" for="index-select">Index</label>
+          <select id="index-select" name="index" required></select>
+
+          <label class="field-label" for="page-size">Rows</label>
+          <input id="page-size" name="size" type="number" min="1" max="{{ max_page_size }}" value="{{ default_page_size }}">
+
+          <div class="mode-toggle" role="radiogroup" aria-label="Search mode">
+            <label>
+              <input type="radio" name="mode" value="plain" checked>
+              <span>Text</span>
+            </label>
+            <label>
+              <input type="radio" name="mode" value="advanced">
+              <span>JSON</span>
+            </label>
+          </div>
+
+          <button type="submit" class="primary-button">Search</button>
+        </div>
+
+        <label class="query-label" for="query-input">Query</label>
+        <textarea id="query-input" name="query" spellcheck="false"></textarea>
+      </form>
+
+      <div id="status-line" class="status-line" role="status"></div>
+
+      <div class="table-shell">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th scope="col">
+                <button type="button" class="sort-button" data-sort="filename">Filename <span class="sort-indicator"></span></button>
+              </th>
+              <th scope="col">
+                <button type="button" class="sort-button" data-sort="content">Content <span class="sort-indicator"></span></button>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% endblock %}

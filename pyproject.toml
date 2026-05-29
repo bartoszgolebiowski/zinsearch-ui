@@ -1,0 +1,13 @@
+[project]
+name = "zinsearch-ui"
+version = "0.1.0"
+description = "Small Flask UI for searching ZincSearch indexes."
+requires-python = ">=3.10"
+dependencies = [
+  "Flask==3.0.3",
+  "python-dotenv==1.0.1",
+  "requests==2.32.3",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

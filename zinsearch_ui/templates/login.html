@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Login | ZincSearch UI{% endblock %}
+
+{% block body %}
+<main class="login-shell">
+  <form class="login-panel" method="post" action="{{ url_for('login_submit') }}">
+    <div class="brand-block">
+      <span class="brand-mark">ZS</span>
+      <h1>ZincSearch</h1>
+    </div>
+
+    {% if error %}
+      <div class="message error" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <label for="username">Username</label>
+    <input id="username" name="username" autocomplete="username" required autofocus>
+
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+    <button type="submit" class="primary-button">Login</button>
+  </form>
+</main>
+{% endblock %}
