@@ -248,16 +248,8 @@ function buildSearchRequest() {
   };
 }
 
-async function openFile(documentPath) {
-  await fetchJson("/api/open-file", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ documentPath }),
-  });
-}
-
 function buildOpenFileUrl(documentPath) {
-  return `/api/open-file?documentPath=${encodeURIComponent(documentPath)}`;
+  return `/api/download-file?documentPath=${encodeURIComponent(documentPath)}`;
 }
 
 // -- Table Rendering --
@@ -284,18 +276,8 @@ function renderRows() {
       link.href = buildOpenFileUrl(item.documentPath);
       link.textContent = item.filename || item.filePath || "Otwórz";
       link.title = item.filePath || item.fileUrl || "";
-      link.addEventListener("click", async (event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-          return;
-        }
-
-        event.preventDefault();
-        try {
-          await openFile(item.documentPath);
-        } catch (error) {
-          setStatus(error.message, true);
-        }
-      });
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
       filenameCell.appendChild(link);
     } else if (item.fileUrl) {
       const link = document.createElement("a");

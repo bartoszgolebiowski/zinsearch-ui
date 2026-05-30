@@ -7,7 +7,7 @@ import sys
 from functools import wraps
 from typing import Any, Callable
 
-from flask import Flask, Response, current_app, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, current_app, jsonify, redirect, render_template, request, send_file, session, url_for
 
 logger = logging.getLogger(__name__)
 
@@ -222,6 +222,42 @@ def register_routes(app: Flask) -> None:
         if request.method == "GET":
             return redirect(request.referrer or url_for("search_page"))
         return jsonify({"path": resolved_path})
+
+    @app.get("/api/download-file")
+    def api_download_file() -> Response:
+        if current_auth() is None:
+            return redirect(url_for("login"))
+
+        document_path = request.args.get("documentPath", "").strip()
+        if not document_path:
+            return api_error("Ścieżka dokumentu jest wymagana.", 400)
+
+        settings: Settings = current_app.config["SETTINGS"]
+        resolved_path, _ = build_file_reference(settings.file_root_path, document_path)
+        if resolved_path.startswith("\\\\"):
+            resolved_path = resolved_path.replace("/", "\\")
+        else:
+            resolved_path = os.path.normpath(resolved_path)
+        if not resolved_path:
+            return api_error("Nie można ustalić ścieżki pliku.", 400)
+
+        # Security: verify the resolved path stays within FILE_ROOT_PATH
+        root = settings.file_root_path.strip() if settings.file_root_path else ""
+        if root:
+            if root.startswith("\\\\"):
+                root_norm = root.replace("/", "\\").rstrip("\\").lower()
+                resolved_norm = resolved_path.lower()
+            else:
+                root_norm = os.path.normpath(root).lower()
+                resolved_norm = os.path.normpath(resolved_path).lower()
+            if resolved_norm != root_norm and not resolved_norm.startswith(root_norm + os.sep) and not resolved_norm.startswith(root_norm + "/") and not resolved_norm.startswith(root_norm + "\\\\"):
+                return api_error("Dostęp do pliku jest zabroniony.", 403)
+
+        if not os.path.isfile(resolved_path):
+            return api_error(f"Nie znaleziono pliku: {resolved_path}", 404)
+
+        logger.info(f"Serving file: {resolved_path}")
+        return send_file(resolved_path, as_attachment=False)
 
     @app.get("/health")
     def health() -> Response:

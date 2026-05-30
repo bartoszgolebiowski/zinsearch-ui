@@ -7,6 +7,7 @@ services:
       - .env
     volumes:
       - app_data:/app/data
+      - /mnt/dokumenty:/mnt/dokumenty:ro
     restart: unless-stopped
     deploy:
       resources:
