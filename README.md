@@ -6,11 +6,11 @@ A small Python web app for searching ZincSearch indexes. It serves server-side H
 
 - Browser login against ZincSearch using `POST /api/login`.
 - Index selection from `GET /api/index_name`.
-- Plain text search and advanced JSON search through `POST /es/{index}/_search`.
+- Text search through `POST /es/{index}/_search`.
 - Search history stored globally in SQLite.
-- Selected index, query, mode, page size, sort column, and sort direction persisted in the URL.
+- Selected index, query, page size, sort column, and sort direction persisted in the URL.
 - Results table with sortable `filename` and `content` columns.
-- Highlighted content snippets using ZincSearch highlights when available, with a safe fallback highlighter.
+- Highlighted `content`/`tresc` snippets using ZincSearch highlights when available, with a safe fallback highlighter.
 - Filename links built from `FILE_ROOT_PATH` plus each result's `path` field.
 
 ## Expected Document Fields
@@ -20,7 +20,7 @@ Each search result is expected to store these fields in `_source`:
 | Field | Used for |
 | --- | --- |
 | `filename` | Filename column and clickable label |
-| `content` | Content column and highlighting |
+| `content` or `tresc` | Content column and highlighting |
 | `path` | File path appended to `FILE_ROOT_PATH` |
 
 ## Setup
@@ -57,11 +57,11 @@ Set these values in `.env`:
 
 Credentials are entered in the browser login form. The browser cookie stores only a random session token. The matching ZincSearch credentials are kept in SQLite so the server can use Basic Auth for index and search requests.
 
-## Search Modes
+## Search Behavior
 
-Text mode builds an ES-compatible query over `filename` and `content`, requests highlights for `content`, and returns all-time results. It does not add any date filters.
+The search form exposes a single `Zapytanie` field. Submitted text is searched against the document body fields `content` and `tresc`, and the app requests highlights for both fields so whichever one exists in the index is rendered in the results table.
 
-JSON mode accepts a raw ZincSearch/Elasticsearch query object. Before sending it to ZincSearch, the server recursively removes every `calendar_interval` field so the app keeps the requested all-time behavior.
+An empty query still returns all results for the selected index.
 
 ## File Links
 
@@ -71,5 +71,5 @@ The filename column uses this path composition:
 FILE_ROOT_PATH + result._source.path
 ```
 
-If `path` is already absolute, the app uses it directly. Relative paths containing `..` are not linked. Some browsers block `file://` links from pages served over HTTP; when that happens, hover the filename to see the resolved path and open it through the OS file manager.
+If `path` is already absolute, the app uses it directly. Relative paths containing `..` are not linked. Clicking a filename asks the Flask app to open the resolved path on the machine running the app, which avoids browser restrictions around `file://` links.
 

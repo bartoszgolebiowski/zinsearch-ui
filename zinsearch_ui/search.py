@@ -3,40 +3,46 @@ from __future__ import annotations
 import html
 import re
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote, urlsplit
 
 
 MARKER_OPEN = "<mark>"
 MARKER_CLOSE = "</mark>"
+CONTENT_FIELD_NAMES = ("content", "tresc")
 
 
-def build_plain_query(query_text: str, size: int) -> dict[str, Any]:
+def build_highlight_config() -> dict[str, Any]:
+    return {
+        "pre_tags": [MARKER_OPEN],
+        "post_tags": [MARKER_CLOSE],
+        "fields": {
+            "content": {"fragment_size": 260, "number_of_fragments": 4},
+            "tresc": {"fragment_size": 260, "number_of_fragments": 4},
+        },
+    }
+
+
+def build_plain_query(query_text: str, size: int, page: int = 1) -> dict[str, Any]:
     query_text = query_text.strip()
+    page = max(1, page)
     query: dict[str, Any]
     if query_text:
         query = {
-            "query_string": {
+            "multi_match": {
                 "query": query_text,
-                "fields": ["filename^2", "content"],
-                "default_operator": "and",
+                "fields": list(CONTENT_FIELD_NAMES),
+                "operator": "and",
             }
         }
     else:
         query = {"match_all": {}}
 
     return {
-        "from": 0,
+        "from": (page - 1) * size,
         "size": size,
         "track_total_hits": True,
         "query": query,
-        "highlight": {
-            "pre_tags": [MARKER_OPEN],
-            "post_tags": [MARKER_CLOSE],
-            "fields": {
-                "content": {"fragment_size": 260, "number_of_fragments": 4},
-                "filename": {"fragment_size": 120, "number_of_fragments": 1},
-            },
-        },
+        "highlight": build_highlight_config(),
     }
 
 
@@ -83,13 +89,14 @@ def normalize_search_response(
             source = {}
 
         filename = stringify(source.get("filename") or hit.get("_id") or "")
-        content = stringify(source.get("content") or "")
-        document_path = stringify(source.get("path") or "")
+        content = stringify(first_present_value(source, CONTENT_FIELD_NAMES) or "")
+        document_path = stringify(source.get("path") or source.get("filename") or "")
         file_path, file_url = build_file_reference(file_root_path, document_path)
 
         rows.append(
             {
                 "id": stringify(hit.get("_id") or ""),
+                "documentPath": document_path,
                 "filename": filename,
                 "content": content,
                 "contentHtml": highlighted_content(hit, content, highlight_terms),
@@ -114,12 +121,21 @@ def extract_highlight_snippets(hit: dict[str, Any]) -> list[str]:
     if not isinstance(highlight, dict):
         return []
 
-    raw_content = highlight.get("content") or highlight.get("content.keyword")
-    if isinstance(raw_content, list):
-        return [stringify(item) for item in raw_content]
-    if isinstance(raw_content, str):
-        return [raw_content]
+    for field_name in CONTENT_FIELD_NAMES:
+        raw_content = highlight.get(field_name) or highlight.get(f"{field_name}.keyword")
+        if isinstance(raw_content, list):
+            return [stringify(item) for item in raw_content]
+        if isinstance(raw_content, str):
+            return [raw_content]
     return []
+
+
+def first_present_value(source: dict[str, Any], field_names: tuple[str, ...]) -> Any:
+    for field_name in field_names:
+        value = source.get(field_name)
+        if value is not None and value != "":
+            return value
+    return None
 
 
 def sanitize_highlight_snippet(snippet: str) -> str:
@@ -155,13 +171,84 @@ def extract_plain_terms(values: list[str]) -> list[str]:
     return sorted(terms, key=len, reverse=True)
 
 
+def extract_highlight_terms(payload: dict[str, Any]) -> list[str]:
+    collected: list[str] = []
+    collect_highlight_terms(payload, collected)
+    return extract_plain_terms(collected)
+
+
+def collect_highlight_terms(value: Any, collected: list[str]) -> None:
+    if isinstance(value, dict):
+        for key, child_value in value.items():
+            normalized_key = str(key).lower()
+            if normalized_key in {"query_string", "simple_query_string", "multi_match", "combined_fields"}:
+                collect_query_clause_terms(child_value, collected)
+                continue
+            if normalized_key in {"match", "match_phrase", "match_phrase_prefix", "term", "prefix", "wildcard", "regexp", "fuzzy"}:
+                collect_field_clause_terms(child_value, collected)
+                continue
+            if normalized_key == "terms":
+                collect_terms_clause_terms(child_value, collected)
+                continue
+            collect_highlight_terms(child_value, collected)
+        return
+
+    if isinstance(value, list):
+        for item in value:
+            collect_highlight_terms(item, collected)
+
+
+def collect_query_clause_terms(value: Any, collected: list[str]) -> None:
+    if not isinstance(value, dict):
+        return
+    query_value = value.get("query")
+    if is_term_value(query_value):
+        collected.append(stringify(query_value))
+
+
+def collect_field_clause_terms(value: Any, collected: list[str]) -> None:
+    if not isinstance(value, dict):
+        return
+
+    for clause_value in value.values():
+        if is_term_value(clause_value):
+            collected.append(stringify(clause_value))
+            continue
+        if not isinstance(clause_value, dict):
+            continue
+
+        query_value = clause_value.get("query")
+        if is_term_value(query_value):
+            collected.append(stringify(query_value))
+
+        value_value = clause_value.get("value")
+        if is_term_value(value_value):
+            collected.append(stringify(value_value))
+
+
+def collect_terms_clause_terms(value: Any, collected: list[str]) -> None:
+    if not isinstance(value, dict):
+        return
+
+    for clause_value in value.values():
+        if not isinstance(clause_value, list):
+            continue
+        for item in clause_value:
+            if is_term_value(item):
+                collected.append(stringify(item))
+
+
+def is_term_value(value: Any) -> bool:
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+
+
 def build_file_reference(root: str, document_path: str) -> tuple[str, str | None]:
     root = root.strip()
     document_path = document_path.strip()
     if not document_path:
         return "", None
     if document_path.startswith("file://"):
-        return document_path, document_path
+        return file_url_to_path(document_path), document_path
 
     if is_relative_path(document_path):
         if has_path_traversal(document_path):
@@ -198,6 +285,19 @@ def path_to_file_url(path: str) -> str:
     if normalized.startswith("/"):
         return "file://" + quote(normalized, safe="/:")
     return "file://" + quote(normalized, safe="/:")
+
+
+def file_url_to_path(file_url: str) -> str:
+    parsed = urlsplit(file_url)
+    if parsed.scheme != "file":
+        return file_url
+
+    decoded_path = unquote(parsed.path or "")
+    if parsed.netloc:
+        return "\\\\" + parsed.netloc + decoded_path.replace("/", "\\")
+    if re.match(r"^/[A-Za-z]:", decoded_path):
+        return decoded_path.lstrip("/").replace("/", "\\")
+    return decoded_path or file_url
 
 
 def stringify(value: Any) -> str:

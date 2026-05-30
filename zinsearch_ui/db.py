@@ -82,6 +82,7 @@ def get_history(limit: int) -> list[dict[str, Any]]:
         """
         SELECT mode, index_name, query_text, usage_count, created_at, updated_at
         FROM search_history
+        WHERE mode = 'plain'
         ORDER BY updated_at DESC
         LIMIT ?
         """,

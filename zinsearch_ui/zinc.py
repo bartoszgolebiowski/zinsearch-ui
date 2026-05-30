@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 from urllib.parse import quote
 
 import requests
 from requests import Response
+
+logger = logging.getLogger(__name__)
 
 
 class ZincSearchError(RuntimeError):
@@ -37,7 +40,7 @@ class ZincSearchClient:
         )
         body = parse_json(response)
         if isinstance(body, dict) and body.get("validated") is False:
-            raise ZincSearchError("ZincSearch rejected these credentials.")
+            raise ZincSearchError("ZincSearch odrzucił te dane logowania.")
 
     def list_index_names(self) -> list[str]:
         response = self._request("GET", "/api/index_name")
@@ -62,12 +65,17 @@ class ZincSearchClient:
         response = self._request("POST", f"/es/{quoted_index}/_search", json=payload)
         body = parse_json(response)
         if not isinstance(body, dict):
-            raise ZincSearchError("ZincSearch returned an unexpected search response.")
+            raise ZincSearchError("ZincSearch zwrócił nieoczekiwaną odpowiedź wyszukiwania.")
         return body
 
     def _request(self, method: str, path: str, use_basic_auth: bool = True, **kwargs: Any) -> Response:
         url = f"{self.base_url}{path}"
         auth = self.session.auth if use_basic_auth else None
+        logger.info(f">>> REQUEST: {method} {url}")
+        logger.info(f"    use_basic_auth={use_basic_auth}, auth={'set' if auth else 'none'}")
+        if "json" in kwargs:
+            safe_body = {k: ("***" if k == "password" else v) for k, v in kwargs["json"].items()}
+            logger.info(f"    body: {safe_body}")
         try:
             response = self.session.request(
                 method,
@@ -78,13 +86,17 @@ class ZincSearchClient:
                 **kwargs,
             )
         except requests.RequestException as exc:
-            raise ZincSearchError(f"Could not reach ZincSearch: {exc}") from exc
+            logger.error(f"    EXCEPTION: {type(exc).__name__}: {exc}")
+            raise ZincSearchError(f"Nie można połączyć się z ZincSearch: {exc}") from exc
+
+        logger.info(f"<<< RESPONSE: {response.status_code} {response.reason}")
+        logger.info(f"    body: {response.text[:500]}")
 
         if response.status_code == 401:
-            raise ZincSearchError("ZincSearch authentication failed.")
+            raise ZincSearchError("Uwierzytelnienie w ZincSearch nie powiodło się.")
         if response.status_code >= 400:
             message = extract_error_message(response)
-            raise ZincSearchError(f"ZincSearch request failed ({response.status_code}): {message}")
+            raise ZincSearchError(f"Żądanie do ZincSearch nie powiodło się ({response.status_code}): {message}")
         return response
 
 
@@ -92,7 +104,7 @@ def parse_json(response: Response) -> Any:
     try:
         return response.json()
     except ValueError as exc:
-        raise ZincSearchError("ZincSearch returned invalid JSON.") from exc
+        raise ZincSearchError("ZincSearch zwrócił nieprawidłowy JSON.") from exc
 
 
 def extract_error_message(response: Response) -> str:

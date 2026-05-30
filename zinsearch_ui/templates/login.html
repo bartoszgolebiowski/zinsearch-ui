@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Login | ZincSearch UI{% endblock %}
+{% block title %}Logowanie | ZincSearch UI{% endblock %}
 
 {% block body %}
 <main class="login-shell">
@@ -14,13 +14,13 @@
       <div class="message error" role="alert">{{ error }}</div>
     {% endif %}
 
-    <label for="username">Username</label>
+    <label for="username">Nazwa użytkownika</label>
     <input id="username" name="username" autocomplete="username" required autofocus>
 
-    <label for="password">Password</label>
+    <label for="password">Hasło</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
 
-    <button type="submit" class="primary-button">Login</button>
+    <button type="submit" class="primary-button">Zaloguj</button>
   </form>
 </main>
 {% endblock %}

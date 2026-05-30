@@ -270,56 +270,63 @@ textarea {
   gap: 10px;
 }
 
+.results-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .toolbar {
-  display: grid;
-  grid-template-columns: auto minmax(190px, 300px) auto 92px auto auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 
-.mode-toggle {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  background: #fff;
+#index-select {
+  flex: 1 1 160px;
+  min-width: 160px;
+  max-width: 320px;
+  width: auto;
 }
 
-.mode-toggle label {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  cursor: pointer;
-  color: var(--text);
+.toolbar select {
+  width: auto;
+  min-width: 70px;
 }
 
-.mode-toggle input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.mode-toggle span {
-  display: inline-flex;
-  align-items: center;
-  height: 100%;
-  padding: 0 12px;
-  border-right: 1px solid var(--border);
-}
-
-.mode-toggle label:last-child span {
-  border-right: 0;
-}
-
-.mode-toggle input:checked + span {
-  background: var(--primary);
-  color: #fff;
+.toolbar-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .status-line {
+  flex: 1 1 320px;
   min-height: 38px;
   display: flex;
   align-items: center;
+}
+
+.pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pagination-summary {
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagination-button:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
 }
 
 .table-shell {
@@ -352,7 +359,19 @@ textarea {
 
 .results-table th:first-child,
 .results-table td:first-child {
-  width: 28%;
+  width: 22%;
+}
+
+.col-score,
+.score-cell {
+  width: 8%;
+  text-align: right;
+  padding-right: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-content {
+  width: auto;
 }
 
 .sort-button {
@@ -406,6 +425,17 @@ textarea {
   text-align: center;
 }
 
+.score-cell {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
 mark {
   border-radius: 3px;
   background: var(--highlight);
@@ -429,12 +459,21 @@ mark {
   }
 
   .toolbar {
-    grid-template-columns: 1fr;
+    flex-direction: column;
     align-items: stretch;
   }
 
-  .mode-toggle {
-    width: fit-content;
+  .toolbar .primary-button {
+    margin-left: 0;
+  }
+
+  .results-header,
+  .pagination-controls {
+    align-items: stretch;
+  }
+
+  .pagination-controls {
+    justify-content: flex-start;
   }
 }
 

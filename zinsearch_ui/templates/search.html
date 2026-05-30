@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Search | ZincSearch UI{% endblock %}
+{% block title %}Wyszukiwanie | ZincSearch UI{% endblock %}
 
 {% block body %}
 <div class="app-shell" data-default-page-size="{{ default_page_size }}" data-max-page-size="{{ max_page_size }}">
@@ -12,16 +12,16 @@
     <div class="user-menu">
       <span>{{ username }}</span>
       <form method="post" action="{{ url_for('logout') }}">
-        <button type="submit" class="ghost-button">Logout</button>
+        <button type="submit" class="ghost-button">Wyloguj</button>
       </form>
     </div>
   </header>
 
   <main class="workspace">
-    <aside class="sidebar" aria-label="Search history">
+    <aside class="sidebar" aria-label="Historia wyszukiwań">
       <div class="sidebar-header">
-        <h2>History</h2>
-        <button id="refresh-history" type="button" class="ghost-button small">Refresh</button>
+        <h2>Historia</h2>
+        <button id="refresh-history" type="button" class="ghost-button small">Odśwież</button>
       </div>
       <div id="history-list" class="history-list"></div>
     </aside>
@@ -29,41 +29,47 @@
     <section class="search-area">
       <form id="search-form" class="search-form">
         <div class="toolbar">
-          <label class="field-label" for="index-select">Index</label>
+          <label class="field-label" for="index-select">Indeks</label>
           <select id="index-select" name="index" required></select>
 
-          <label class="field-label" for="page-size">Rows</label>
-          <input id="page-size" name="size" type="number" min="1" max="{{ max_page_size }}" value="{{ default_page_size }}">
+          <label class="field-label" for="page-size">Wiersze</label>
+          <select id="page-size" name="size">
+            <option value="10" {% if default_page_size == 10 %}selected{% endif %}>10</option>
+            <option value="25" {% if default_page_size == 25 %}selected{% endif %}>25</option>
+            <option value="50" {% if default_page_size == 50 %}selected{% endif %}>50</option>
+            <option value="100" {% if default_page_size == 100 %}selected{% endif %}>100</option>
+            <option value="200" {% if default_page_size == 200 %}selected{% endif %}>200</option>
+          </select>
 
-          <div class="mode-toggle" role="radiogroup" aria-label="Search mode">
-            <label>
-              <input type="radio" name="mode" value="plain" checked>
-              <span>Text</span>
-            </label>
-            <label>
-              <input type="radio" name="mode" value="advanced">
-              <span>JSON</span>
-            </label>
+          <div class="toolbar-actions">
+            <button type="button" id="new-search-btn" class="ghost-button">Nowe</button>
+            <button type="submit" class="primary-button">Szukaj</button>
           </div>
-
-          <button type="submit" class="primary-button">Search</button>
         </div>
 
-        <label class="query-label" for="query-input">Query</label>
-        <textarea id="query-input" name="query" spellcheck="false"></textarea>
+        <div class="query-panel">
+          <label class="query-label" for="query-input">Zapytanie <span class="hint">(Enter wyszukuje, Shift+Enter dodaje nową linię)</span></label>
+          <textarea id="query-input" name="query" rows="2" spellcheck="false"></textarea>
+        </div>
       </form>
 
-      <div id="status-line" class="status-line" role="status"></div>
+      <div class="results-header">
+        <div id="status-line" class="status-line" role="status"></div>
+        <div id="pagination-controls" class="pagination-controls" hidden></div>
+      </div>
 
       <div class="table-shell">
         <table class="results-table">
           <thead>
             <tr>
-              <th scope="col">
-                <button type="button" class="sort-button" data-sort="filename">Filename <span class="sort-indicator"></span></button>
+              <th scope="col" class="col-filename">
+                <button type="button" class="sort-button" data-sort="filename">Nazwa pliku <span class="sort-indicator"></span></button>
               </th>
-              <th scope="col">
-                <button type="button" class="sort-button" data-sort="content">Content <span class="sort-indicator"></span></button>
+              <th scope="col" class="col-score">
+                <button type="button" class="sort-button" data-sort="score">Trafność <span class="sort-indicator"></span></button>
+              </th>
+              <th scope="col" class="col-content">
+                <button type="button" class="sort-button" data-sort="content">Treść <span class="sort-indicator"></span></button>
               </th>
             </tr>
           </thead>

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-import json
+import logging
+import os
+import subprocess
+import sys
 from functools import wraps
 from typing import Any, Callable
 
 from flask import Flask, Response, current_app, jsonify, redirect, render_template, request, session, url_for
+
+logger = logging.getLogger(__name__)
 
 from .config import Settings, load_settings
 from .db import (
@@ -17,12 +22,16 @@ from .db import (
     record_search,
     touch_auth_session,
 )
-from .search import build_plain_query, normalize_search_response, remove_calendar_interval
+from .search import build_file_reference, build_plain_query, normalize_search_response
 from .zinc import ZincSearchClient, ZincSearchError
 
 
 def create_app() -> Flask:
+    configure_logging()
     settings = load_settings()
+
+    logger.info(f"ZincSearch URL: {settings.zincsearch_url}")
+    logger.info(f"File Root Path: {settings.file_root_path}")
 
     app = Flask(__name__)
     app.config["SETTINGS"] = settings
@@ -38,6 +47,15 @@ def create_app() -> Flask:
     return app
 
 
+def configure_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        stream=sys.stdout,
+        force=True,
+    )
+
+
 def register_cli(app: Flask) -> None:
     @app.cli.command("init-db")
     def init_db_command() -> None:
@@ -46,6 +64,10 @@ def register_cli(app: Flask) -> None:
 
 
 def register_routes(app: Flask) -> None:
+    @app.before_request
+    def log_request() -> None:
+        logger.info(f"HTTP request: {request.method} {request.path} from {request.remote_addr}")
+
     @app.get("/")
     def index() -> Response:
         if current_auth() is None:
@@ -62,15 +84,18 @@ def register_routes(app: Flask) -> None:
     def login_submit() -> Response | str:
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        logger.info(f"Login submitted for username={username!r}")
 
         if not username or not password:
-            return render_template("login.html", error="Username and password are required."), 400
+            return render_template("login.html", error="Nazwa użytkownika i hasło są wymagane."), 400
 
         try:
             zinc_client(username, password).login()
         except ZincSearchError as exc:
+            logger.error(f"Login failed for username={username!r}: {exc}")
             return render_template("login.html", error=str(exc)), 401
 
+        logger.info(f"Login succeeded for username={username!r}")
         token = create_auth_session(username, password)
         session.clear()
         session["auth_token"] = token
@@ -122,24 +147,17 @@ def register_routes(app: Flask) -> None:
         payload = request.get_json(silent=True) or {}
 
         index_name = str(payload.get("index") or "").strip()
-        mode = str(payload.get("mode") or "plain").strip().lower()
         query_text = str(payload.get("query") or "").strip()
         size = normalize_size(payload.get("size"), settings)
+        page = normalize_page(payload.get("page"))
 
         if not index_name:
-            return api_error("Select an index before searching.", 400)
-        if mode not in {"plain", "advanced"}:
-            return api_error("Unsupported search mode.", 400)
+            return api_error("Wybierz indeks przed wyszukiwaniem.", 400)
 
         try:
-            if mode == "advanced":
-                search_payload, calendar_interval_removed = build_advanced_payload(query_text, size)
-                highlight_terms: list[str] = []
-            else:
-                search_payload = build_plain_query(query_text, size)
-                calendar_interval_removed = False
-                highlight_terms = [query_text]
-
+            search_payload = build_plain_query(query_text, size, page)
+            calendar_interval_removed = False
+            highlight_terms = [query_text]
             response_data = zinc_client(username, password).search(index_name, search_payload)
         except ValueError as exc:
             return api_error(str(exc), 400)
@@ -148,20 +166,58 @@ def register_routes(app: Flask) -> None:
 
         rows = normalize_search_response(response_data, settings.file_root_path, highlight_terms)
         if query_text:
-            record_search(mode, index_name, query_text)
+            record_search("plain", index_name, query_text)
 
         hits = response_data.get("hits") or {}
         total = hits.get("total") or {}
         total_value = total.get("value", len(rows)) if isinstance(total, dict) else len(rows)
+        total_pages = (total_value + size - 1) // size if total_value else 0
 
         return jsonify(
             {
                 "rows": rows,
                 "total": total_value,
+                "page": page,
+                "pageSize": size,
+                "totalPages": total_pages,
                 "took": response_data.get("took"),
                 "calendarIntervalRemoved": calendar_interval_removed,
             }
         )
+
+    @app.route("/api/open-file", methods=["GET", "POST"])
+    def api_open_file() -> Response:
+        if current_auth() is None:
+            if request.method == "GET":
+                return redirect(url_for("login"))
+            return api_error("Brak uwierzytelnienia.", 401)
+
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            payload = {}
+
+        document_path = str(payload.get("documentPath") or request.args.get("documentPath") or "").strip()
+        if not document_path:
+            return api_error("Ścieżka dokumentu jest wymagana.", 400)
+
+        settings: Settings = current_app.config["SETTINGS"]
+        resolved_path, _ = build_file_reference(settings.file_root_path, document_path)
+        resolved_path = os.path.normpath(resolved_path)
+        if not resolved_path:
+            return api_error("Nie można ustalić ścieżki pliku.", 400)
+        if not os.path.exists(resolved_path):
+            return api_error(f"Nie znaleziono pliku: {resolved_path}", 404)
+
+        try:
+            open_local_path(resolved_path)
+        except OSError as exc:
+            logger.error(f"Failed to open file {resolved_path!r}: {exc}")
+            return api_error(f"Nie można otworzyć pliku: {exc}", 502)
+
+        logger.info(f"Opened file path: {resolved_path}")
+        if request.method == "GET":
+            return redirect(request.referrer or url_for("search_page"))
+        return jsonify({"path": resolved_path})
 
     @app.get("/health")
     def health() -> Response:
@@ -182,7 +238,7 @@ def api_login_required(route: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(route)
     def wrapper(*args: Any, **kwargs: Any) -> Response:
         if current_auth() is None:
-            return api_error("Not authenticated.", 401)
+            return api_error("Brak uwierzytelnienia.", 401)
         return route(*args, **kwargs)
 
     return wrapper
@@ -203,12 +259,25 @@ def current_auth() -> tuple[str, str] | None:
 def require_auth_tuple() -> tuple[str, str]:
     auth = current_auth()
     if auth is None:
-        raise RuntimeError("Authentication required")
+        raise RuntimeError("Wymagane uwierzytelnienie")
     return auth
+
+
+def open_local_path(path: str) -> None:
+    if sys.platform.startswith("win"):
+        os.startfile(path)  # type: ignore[attr-defined]
+        return
+    command = ["open", path] if sys.platform == "darwin" else ["xdg-open", path]
+    subprocess.Popen(command)
 
 
 def zinc_client(username: str, password: str) -> ZincSearchClient:
     settings: Settings = current_app.config["SETTINGS"]
+    logger.info(
+        f"Creating ZincSearch client: base_url={settings.zincsearch_url}, "
+        f"verify_tls={settings.zincsearch_verify_tls}, timeout={settings.request_timeout_seconds}, "
+        f"username={username!r}"
+    )
     return ZincSearchClient(
         base_url=settings.zincsearch_url,
         username=username,
@@ -218,28 +287,20 @@ def zinc_client(username: str, password: str) -> ZincSearchClient:
     )
 
 
-def build_advanced_payload(query_text: str, size: int) -> tuple[dict[str, Any], bool]:
-    if not query_text:
-        raise ValueError("Advanced search requires a JSON query.")
-    try:
-        raw_payload = json.loads(query_text)
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON query: {exc.msg}.") from exc
-    if not isinstance(raw_payload, dict):
-        raise ValueError("Advanced search query must be a JSON object.")
-
-    sanitized_payload, removed = remove_calendar_interval(raw_payload)
-    sanitized_payload.setdefault("size", size)
-    sanitized_payload.setdefault("track_total_hits", True)
-    return sanitized_payload, removed
-
-
 def normalize_size(value: Any, settings: Settings) -> int:
     try:
         requested = int(value)
     except (TypeError, ValueError):
         requested = settings.default_page_size
     return max(1, min(requested, settings.max_page_size))
+
+
+def normalize_page(value: Any) -> int:
+    try:
+        requested = int(value)
+    except (TypeError, ValueError):
+        requested = 1
+    return max(1, requested)
 
 
 def api_error(message: str, status_code: int) -> Response:
