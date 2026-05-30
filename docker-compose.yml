@@ -8,6 +8,14 @@ services:
     volumes:
       - app_data:/app/data
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+        reservations:
+          cpus: "0.05"
+          memory: 32M
 
 volumes:
   app_data:
