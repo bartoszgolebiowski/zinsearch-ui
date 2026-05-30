@@ -202,7 +202,11 @@ def register_routes(app: Flask) -> None:
 
         settings: Settings = current_app.config["SETTINGS"]
         resolved_path, _ = build_file_reference(settings.file_root_path, document_path)
-        resolved_path = os.path.normpath(resolved_path)
+        # Preserve Windows UNC path format even on Linux
+        if resolved_path.startswith("\\\\"):
+            resolved_path = resolved_path.replace("/", "\\")
+        else:
+            resolved_path = os.path.normpath(resolved_path)
         if not resolved_path:
             return api_error("Nie można ustalić ścieżki pliku.", 400)
         if not os.path.exists(resolved_path):

@@ -272,7 +272,13 @@ def has_path_traversal(path: str) -> bool:
 
 def join_paths(root: str, document_path: str) -> str:
     separator = "\\" if "\\" in root and "/" not in root else "/"
-    return root.rstrip("\\/") + separator + document_path.lstrip("\\/")
+    result = root.rstrip("\\/") + separator + document_path.lstrip("\\/")
+    # Normalize internal separators to match the separator style
+    if separator == "\\":
+        result = result.replace("/", "\\")
+    else:
+        result = result.replace("\\", "/")
+    return result
 
 
 def path_to_file_url(path: str) -> str:
